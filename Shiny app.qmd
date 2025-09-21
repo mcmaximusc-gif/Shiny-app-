@@ -1,0 +1,713 @@
+---
+title: "Shiny app"
+format: html
+editor: visual
+---
+
+## 
+
+```{r}
+
+#cleaning and importing data
+
+library(tidyverse)
+library(gendercoder)
+library(janitor)
+library(here) 
+theme_set(theme_bw())
+x = readxl::read_excel(here( "DATA2x02_survey_2025_Responses.xlsx"))
+
+old_names = colnames(x)
+
+new_names <- c(
+  "timestamp",
+  "target_grade",
+  "assignment_preference",
+  "trimester_or_semester",
+  "age",
+  "tendency_yes_or_no",
+  "pay_rent",
+  "stall_choice",
+  "weetbix_count",
+  "weekly_food_spend",
+  "living_arrangements",
+  "weekly_alcohol",
+  "believe_in_aliens",
+  "height",
+  "commute",
+  "daily_anxiety_frequency",
+  "weekly_study_hours",
+  "work_status",
+  "social_media",
+  "gender",
+  "average_daily_sleep",
+  "usual_bedtime",
+  "sleep_schedule",
+  "sibling_count",
+  "allergy_count",
+  "diet_style",
+  "random_number",
+  "favourite_number",
+  "favourite_letter",
+  "drivers_license",
+  "relationship_status",
+  "daily_short_video_time",
+  "computer_os",
+  "steak_preference",
+  "dominant_hand",
+  "enrolled_unit",
+  "weekly_exercise_hours",
+  "weekly_paid_work_hours",
+  "assignments_on_time",
+  "used_r_before",
+  "team_role_type",
+  "university_year",
+  "favourite_anime",
+  "fluent_languages",
+  "readable_languages",
+  "country_of_birth",
+  "wam",
+  "shoe_size",
+  "books_read_highschool",
+  "daily_water_intake_l",
+  "perceived_old_age",
+  "study_music_preference"
+)
+
+# overwrite the old names with the new names:
+colnames(x) = new_names
+# combine old and new into a data frame:
+name_combo = bind_cols(New = new_names, Old = old_names)
+name_combo |> gt::gt()
+
+visdat::vis_miss(x) + 
+  theme(axis.text.x = element_text(angle = 90, hjust = 0))
+
+# Height
+unique(sort(x$height))
+
+x = x |> 
+  dplyr::mutate(
+    height_clean = as.numeric(gsub("[^0-9.-]", "", height)),
+    height_clean = case_when(
+      # convert meters to cm
+      height_clean <= 2.5 ~ height_clean * 100,
+      # convert the feet and inches to missing
+      height_clean <= 100 ~ NA_real_,
+      TRUE ~ height_clean
+    ),
+  )
+
+library(stringr)
+
+x <- x %>%
+  mutate(height_clean1 = case_when(
+    str_detect(height, "\\d+'\\d+") ~ {
+      feet  <- as.numeric(str_extract(height, "^\\d+"))
+      inch  <- as.numeric(str_extract(height, "(?<=\\')\\d+"))
+      round((feet * 12 + inch) * 2.54, 1)  # convert to cm
+    },
+    TRUE ~ height_clean
+  ))
+
+x |> 
+  ggplot() + 
+  aes(x = height_clean1) + 
+  geom_histogram(binwidth = 5)+ 
+  labs(x = "Count", y = "Height (cm)") 
+
+x |> filter(height_clean1>500) |> select(height, height_clean1)
+
+# Gender
+library(gendercoder)
+x = x |> mutate(
+  gender_clean = gendercoder::recode_gender(gender, dictionary = fewlevels_en)
+)
+x |> janitor::tabyl(
+  gender, gender_clean
+) |> gt::gt() |> 
+  gt::tab_spanner(label = "Recoded outcomes", columns = 2:5) |> 
+  gt::cols_label(gender = "Original outcomes")
+
+# Social media
+x |> janitor::tabyl(social_media) |> 
+  gt::gt() |> 
+  gt::fmt_percent(columns = 3:4, decimals = 1) |> 
+  gt::cols_label(social_media = "Favourite social media platform")
+
+x= x |> mutate(
+  social_media_clean = tolower(social_media),
+  social_media_clean = str_replace_all(social_media_clean, '[[:punct:]]',' '),
+  social_media_clean = stringr::word(social_media_clean),
+  social_media_clean = case_when(
+    stringr::str_starts(social_media_clean,"in") ~ "instagram",
+    stringr::str_starts(social_media_clean,"ig") ~ "instagram",
+    stringr::str_starts(social_media_clean,"tik") ~ "tiktok",
+    stringr::str_starts(social_media_clean,"we") ~ "wechat",
+    stringr::str_starts(social_media_clean,"twi") ~ "twitter",
+    stringr::str_starts(social_media_clean,"x") ~ "twitter",
+    stringr::str_starts(social_media_clean,"mess") ~ "facebook",
+    stringr::str_starts(social_media_clean,"bil") ~ "bilibili",
+    is.na(social_media_clean) ~ "none",
+    TRUE ~ social_media_clean
+  ),
+  social_media_clean = tools::toTitleCase(social_media_clean),
+  social_media_clean = forcats::fct_lump_min(social_media_clean, min = 10)
+)
+
+x |> janitor::tabyl(social_media_clean) |> 
+  arrange(desc(n)) |> 
+  gt::gt() |> 
+  gt::fmt_percent(columns = 3, decimals = 1) |> 
+  gt::cols_label(social_media_clean = "Favourite social media platform") |> 
+  gt::cols_align(align = "left", columns = 1)
+
+# Bedtime
+x = x |> 
+  mutate(bedtime_clean = hms::as_hms(usual_bedtime))
+
+x |> ggplot() + 
+  aes(x = bedtime_clean) + 
+  geom_histogram(boundary=0, binwidth = 60*60,closed = "right") + 
+  coord_polar()
+
+x |> 
+  filter(bedtime_clean > hms::as_hms("06:00:00"),
+         bedtime_clean < hms::as_hms("14:00:00")) |> 
+  janitor::tabyl(bedtime_clean) |> gt::gt()
+
+x = x |> 
+  mutate(
+    bedtime_clean = case_when(
+    bedtime_clean > hms::as_hms("06:00:00") & 
+         bedtime_clean < hms::as_hms("14:00:00") ~ bedtime_clean + 12*60*60,
+    TRUE ~ bedtime_clean
+  ),
+  bedtime_clean = if_else(bedtime_clean>= hms::as_hms("24:00:00") , bedtime_clean - 24*60*60, bedtime_clean)
+  )
+# x |> select(bedtime_clean, usual_bedtime) |> View()
+
+x |> ggplot() + 
+  aes(x = bedtime_clean) + 
+  geom_histogram(boundary=0, binwidth = 60*60,closed = "right") + 
+  coord_polar()
+
+
+# Commute
+x = x |> 
+  mutate(identifier = row_number()) |> 
+  mutate(commute = replace_na(commute, "Non-response"))
+
+commute <- x |>
+  dplyr::select(identifier, commute) |> 
+  tidyr::separate_rows(commute,
+                       sep = ", ") 
+commute |> janitor::tabyl(commute) |> gt::gt()
+
+commute = commute |> 
+  dplyr::mutate(
+    commute = case_when(
+      commute == "Cycle" ~ "Bike",
+      commute == "live on campus" ~ "Walk",
+      TRUE ~ commute
+    ),
+    commute = factor(commute),
+    commute = forcats::fct_lump_min(commute, 10))
+commute |> janitor::tabyl(commute) |> gt::gt()
+
+commute |> ggplot() + 
+  aes(y = reorder(commute, commute, function(x) length(x))) + 
+  geom_bar() + 
+  labs(y = "", x = "Count") 
+
+commute_wide = commute |> 
+  mutate(value = 1) |> 
+  distinct() |> 
+  pivot_wider(id_cols = identifier,
+              names_from = commute, 
+              values_from = value,
+              values_fill = 0)
+glimpse(commute_wide)
+
+x <- x %>%
+  mutate(identifier = row_number()) %>%
+  mutate(commute = replace_na(commute, "Non-response")) %>%
+  separate_rows(commute, sep = ", ") %>%
+  mutate(
+    commute = case_when(
+      commute == "Cycle" ~ "Bike",
+      commute == "live on campus" ~ "Walk",
+      TRUE ~ commute
+    )
+  ) %>%
+  group_by(identifier) %>%
+  summarise(commute_clean = paste(unique(commute), collapse = ", ")) %>%
+  right_join(x, by = "identifier") %>%
+  mutate(commute_clean = forcats::fct_lump_min(commute_clean, 10))
+
+```
+
+```{r}
+# extra cleaning 
+
+x <- x %>%
+  mutate(
+    # Age
+    age = ifelse(age < 15 | age > 100, NA, age),
+    
+    # Weekly food spend
+    weekly_food_spend = ifelse(weekly_food_spend < 0 | weekly_food_spend > 1000, NA, weekly_food_spend),
+    
+    # Height
+    height_clean1 = ifelse(height_clean1 < 120 | height_clean1 > 220, NA, height_clean1),
+    
+    # Daily anxiety frequency
+    daily_anxiety_frequency = ifelse(daily_anxiety_frequency < 0 | daily_anxiety_frequency > 50, NA, daily_anxiety_frequency),
+    
+    # Weekly study hours
+    weekly_study_hours = ifelse(weekly_study_hours < 0 | weekly_study_hours > 80, NA, weekly_study_hours),
+
+    # Sibling count
+    sibling_count = suppressWarnings(as.numeric(sibling_count)),
+    sibling_count = ifelse(!is.na(sibling_count) & sibling_count %% 1 == 0 & 
+                             sibling_count >= 0 & sibling_count <= 20,
+                           sibling_count,
+                           NA),
+    # allergy count
+  allergy_count = as.numeric(allergy_count),
+      allergy_count = ifelse(allergy_count < 0 | allergy_count > 20, NA, allergy_count),
+
+    # Weekly exercise hours
+    weekly_exercise_hours = ifelse(weekly_exercise_hours < 0 | weekly_exercise_hours > 60, NA, weekly_exercise_hours),
+    
+    # Weekly paid work hours
+    weekly_paid_work_hours = ifelse(weekly_paid_work_hours < 0 | weekly_paid_work_hours > 80, NA, weekly_paid_work_hours),
+    
+    # Daily short video time
+    daily_short_video_time = ifelse(daily_short_video_time < 0 | daily_short_video_time > 24, NA, daily_short_video_time),
+    
+    # Shoe size
+    shoe_size = ifelse(shoe_size < 20 | shoe_size > 50, NA, shoe_size),
+    
+    # Books read in high school
+    books_read_highschool = ifelse(books_read_highschool < 0 | books_read_highschool > 500, NA, books_read_highschool),
+    
+    # Daily water intake
+    daily_water_intake_l = ifelse(daily_water_intake_l < 0 | daily_water_intake_l > 15, NA, daily_water_intake_l),
+    
+    # WAM: 0–100
+    wam = ifelse(wam < 0 | wam > 100, NA, wam)
+  )
+
+
+x <- x %>%
+  mutate(
+     # pay rent
+    pay_rent = tolower(pay_rent),
+    pay_rent = ifelse(pay_rent %in% c("yes", "no"), pay_rent, NA),
+    # drivers license
+    drivers_license = tolower(drivers_license),
+    drivers_license = ifelse(drivers_license %in% c("yes", "no"), drivers_license, NA),
+    #relationship
+    relationship_status = tolower(relationship_status),
+    relationship_status = ifelse(relationship_status %in% c("yes", "no"), relationship_status, NA),
+    #trimester or semesters 
+    trimester_or_semester = tolower(trimester_or_semester),
+    trimester_or_semester = ifelse(trimester_or_semester %in% c("trimester", "semester"), trimester_or_semester, NA),
+  )
+  
+  # average sleep times
+
+x <- x %>%
+  mutate(
+    # First, handle ranges like "6-8" or "7-8 hours"
+    sleep_range = str_extract(average_daily_sleep, "\\d+(\\.?\\d+)?\\s*[-–]\\s*\\d+(\\.?\\d+)?"),
+    average_daily_sleep_clean = ifelse(
+      !is.na(sleep_range),
+      rowMeans(do.call(rbind, str_split(sleep_range, "[-–]")) %>% 
+                 apply(2, as.numeric), na.rm = TRUE),
+      NA_real_
+    ),
+    
+    # If not a range, extract first numeric value
+    average_daily_sleep_clean = ifelse(
+      is.na(average_daily_sleep_clean),
+      as.numeric(str_extract(average_daily_sleep, "\\d+(\\.?\\d+)?")),
+      average_daily_sleep_clean
+    ),
+    
+    # Convert seconds to hours (special case)
+    average_daily_sleep_clean = ifelse(
+      str_detect(average_daily_sleep, "28800"), 28800/3600, average_daily_sleep_clean
+    ),
+    
+    # Keep only realistic values (4–10 hours)
+    average_daily_sleep_clean = ifelse(
+      average_daily_sleep_clean >= 4 & average_daily_sleep_clean <= 10,
+      average_daily_sleep_clean,
+      NA_real_
+    )
+  )
+
+ # daily water intake 
+x <- x %>%
+  mutate(
+    # Extract the first numeric value in each string
+    daily_water_intake_clean = str_extract(daily_water_intake_l, "\\d+(\\.\\d+)?"),
+    daily_water_intake_clean = as.numeric(daily_water_intake_clean),
+    
+    # Remove unrealistic entries (too small or too large)
+    daily_water_intake_clean = ifelse(
+      daily_water_intake_clean >= 0.2 & daily_water_intake_clean <= 10,
+      daily_water_intake_clean,
+      NA_real_
+    )
+  )
+
+# living arrangements 
+x <- x %>%
+  mutate(living_arrangements = case_when(
+    str_detect(living_arrangements, regex("alone", ignore_case = TRUE)) ~ "Alone",
+    str_detect(living_arrangements, regex("college|accomodation|accommodation", ignore_case = TRUE)) ~ "College or student accommodation",
+    str_detect(living_arrangements, regex("parent|sibling|family|grandparent", ignore_case = TRUE)) ~ "With parent(s) and/or sibling(s)",
+    str_detect(living_arrangements, regex("share", ignore_case = TRUE)) ~ "Share house",
+    str_detect(living_arrangements, regex("partner", ignore_case = TRUE)) ~ "With partner",
+    TRUE ~ "Other"   # catches streets, gaol, friend, etc.
+  ))
+
+x <- x %>%
+  mutate(living_arrangements = factor(
+    living_arrangements,
+    levels = c("Alone", 
+               "With partner", 
+               "Share house", 
+               "With parent(s) and/or sibling(s)", 
+               "College or student accommodation", 
+               "Other")
+  ))
+
+# work status 
+x <- x %>%
+  mutate(work_status = case_when(
+    str_detect(work_status, regex("don't currently work|not working|unemployed", ignore_case = TRUE)) ~ "I don't currently work",
+    str_detect(work_status, regex("casual", ignore_case = TRUE)) ~ "Casual",
+    str_detect(work_status, regex("part", ignore_case = TRUE)) ~ "Part time",
+    str_detect(work_status, regex("full", ignore_case = TRUE)) ~ "Full time",
+    str_detect(work_status, regex("self", ignore_case = TRUE)) ~ "Self employed",
+    str_detect(work_status, regex("contractor", ignore_case = TRUE)) ~ "Contractor",
+    TRUE ~ "Other"
+  ))
+
+x <- x %>%
+  mutate(work_status = factor(
+    work_status,
+    levels = c("I don't currently work", "Casual", "Part time", "Full time", "Self employed", "Contractor", "Other")
+  ))
+
+# OS 
+x <- x %>%
+  mutate(
+    computer_os = case_when(
+      str_detect(computer_os, regex("windows", ignore_case = TRUE)) ~ "Windows",
+      str_detect(computer_os, regex("mac|osx|apple", ignore_case = TRUE)) ~ "MacOS",
+      str_detect(computer_os, regex("linux|arch|ubuntu", ignore_case = TRUE)) ~ "Linux",
+      TRUE ~ "Other"
+    ),
+    computer_os = factor(
+      computer_os,
+      levels = c("Windows", "MacOS", "Linux", "Other")
+    )
+  )
+
+# diet
+x <- x %>%
+  mutate(
+    diet_style = case_when(
+      str_detect(diet_style, regex("vegan", ignore_case = TRUE)) ~ "Vegan",
+      str_detect(diet_style, regex("vegetarian", ignore_case = TRUE)) ~ "Vegetarian",
+      str_detect(diet_style, regex("pescatarian", ignore_case = TRUE)) ~ "Pescatarian",
+      str_detect(diet_style, regex("halal", ignore_case = TRUE)) ~ "Halal",
+      str_detect(diet_style, regex("omnivorous|normal|whole|none|no diet|photosynthesis|pork", ignore_case = TRUE)) ~ "Omnivorous",
+      TRUE ~ NA_character_   
+    ),
+    diet_style = factor(diet_style, levels = c("Omnivorous", "Vegetarian", "Pescatarian", "Vegan", "Halal"))
+  )
+
+x <- x %>%
+  mutate(
+    country_of_birth = str_to_title(country_of_birth),  
+    country_of_birth = case_when(
+      str_detect(country_of_birth, "China") ~ "China",
+      str_detect(country_of_birth, "Austr") ~ "Australia",
+      str_detect(country_of_birth, "India") ~ "India",
+      str_detect(country_of_birth, "Vietnam|Viet Nam") ~ "Vietnam",
+      str_detect(country_of_birth, "New Zealand") ~ "New Zealand",
+      str_detect(country_of_birth, "Mongolia") ~ "Mongolia",
+      str_detect(country_of_birth, "Malaysia") ~ "Malaysia",
+      str_detect(country_of_birth, "Bangladesh") ~ "Bangladesh",
+      str_detect(country_of_birth, "Pakistan") ~ "Pakistan",
+      str_detect(country_of_birth, "Sri Lanka") ~ "Sri Lanka",
+      str_detect(country_of_birth, "Indonesia") ~ "Indonesia",
+      str_detect(country_of_birth, "Japan") ~ "Japan",
+      str_detect(country_of_birth, "Korea") ~ "South Korea",
+      str_detect(country_of_birth, "Hong") ~ "Hong Kong",
+      str_detect(country_of_birth, "Taiwan") ~ "Taiwan",
+      str_detect(country_of_birth, "Lebanon") ~ "Lebanon",
+      str_detect(country_of_birth, "Turkey") ~ "Turkey",
+      str_detect(country_of_birth, "France") ~ "France",
+      str_detect(country_of_birth, "England|United Kingdom") ~ "United Kingdom",
+      str_detect(country_of_birth, "United States|America") ~ "United States",
+      str_detect(country_of_birth, "Philippines") ~ "Philippines",
+      str_detect(country_of_birth, "Nepal") ~ "Nepal",
+      str_detect(country_of_birth, "Canada") ~ "Canada",
+      str_detect(country_of_birth, "Israel") ~ "Israel",
+      str_detect(country_of_birth, "Vatican") ~ "Vatican City",
+      TRUE ~ NA_character_  
+    ),
+    country_of_birth = factor(country_of_birth)
+  )
+view(x%>% select(country_of_birth))
+clean_languages <- function(x) {
+  x <- str_to_lower(x)
+
+  # Replace common words with numbers
+  x <- str_replace_all(x, c(
+    "one" = "1",
+    "two" = "2",
+    "three" = "3",
+    "four" = "4",
+    "five" = "5",
+    "six" = "6",
+    "seven" = "7",
+    "eight" = "8",
+    "nine" = "9",
+    "ten" = "10",
+    "eleven" = "11",
+    "twelve" = "12"
+  ))
+
+  #  "2-3" or "3-4" → take the upper bound
+  x <- str_replace(x, "([0-9]+)-([0-9]+)", "\\2")
+
+  # "Chinese and English", "only 2", "two languages"
+  x <- str_extract(x, "[0-9]+")
+
+  x <- as.numeric(x)
+
+  return(x)
+}
+
+x <- x %>%
+  mutate(
+    fluent_languages   = clean_languages(fluent_languages),
+    readable_languages = clean_languages(readable_languages)
+  )
+```
+
+```{r}
+library(shiny)
+
+# Cleaned variable lists for Shiny app
+
+numeric_vars <- c(
+  "wam", 
+  "age", 
+  "height_clean1", 
+  "random_number",
+  "weekly_food_spend",
+  "weekly_study_hours", 
+  "sibling_count", 
+  "allergy_count", 
+  "weekly_exercise_hours",
+  "weekly_paid_work_hours", 
+  "daily_anxiety_frequency",
+  "average_daily_sleep_clean", 
+  "shoe_size", 
+  "team_role_type", 
+  "timestamp",
+  "daily_water_intake_clean",
+  "sleep_schedule", 
+  "fluent_languages", 
+  "readable_languages"
+  
+)
+
+# Identify commute dummy variable names 
+commute_cols <- setdiff(names(commute_wide), "identifier")
+
+categorical_vars <- c(
+  "enrolled_unit", 
+  "weekly_alcohol",
+  "assignments_on_time", 
+  "gender_clean", 
+  "social_media_clean",
+  "commute_clean", 
+  "target_grade", 
+  "assignment_preference", 
+  "trimester_or_semester",  
+  "tendency_yes_or_no", 
+  "pay_rent", 
+  "living_arrangements", 
+  "believe_in_aliens",  
+  "work_status", 
+  "drivers_license", 
+  "relationship_status", 
+  "computer_os",  
+  "dominant_hand", 
+  "used_r_before", 
+  "university_year", 
+  "diet_style", 
+  "sleep_schedule",  
+  "country_of_birth"
+)
+library(ggplot2)
+
+
+ui <- fluidPage(
+  titlePanel("DATA2X02 Survey Explorer"),
+  
+  sidebarLayout(
+    sidebarPanel(
+      h4("Select two variables"),
+      selectInput("var1", "First variable:", choices = c(numeric_vars, categorical_vars)),
+      selectInput("var2", "Second variable:", choices = c(numeric_vars, categorical_vars)),
+      
+      # Conditional UI for selecting levels when cat + num
+      uiOutput("cat_level_select")
+    ),
+    
+    mainPanel(
+      tabsetPanel(
+        tabPanel("Summary", tableOutput("summary")),
+        tabPanel("Visualisation", plotOutput("plot")),
+        tabPanel("Hypothesis Test", verbatimTextOutput("testresults"))
+      )
+    )
+  )
+)
+
+server <- function(input, output) {
+  
+  # Detect types
+  var_types <- reactive({
+    v1 <- x[[input$var1]]
+    v2 <- x[[input$var2]]
+    list(
+      v1_type = ifelse(input$var1 %in% numeric_vars, "numeric", "categorical"),
+      v2_type = ifelse(input$var2 %in% numeric_vars, "numeric", "categorical"),
+      v1 = v1, v2 = v2
+    )
+  })
+  
+  # Dynamic level selectors
+  output$cat_level_select <- renderUI({
+    types <- var_types()
+    
+    if (xor(types$v1_type == "categorical", types$v2_type == "categorical")) {
+      cat_var <- if (types$v1_type == "categorical") input$var1 else input$var2
+      levs <- unique(na.omit(x[[cat_var]]))
+      
+      if (length(levs) > 2) {
+        tagList(
+          selectInput("level1", "Choose first category:", choices = levs),
+          selectInput("level2", "Choose second category:", choices = levs, selected = levs[2])
+        )
+      }
+    }
+  })
+  
+  # Summary
+  output$summary <- renderTable({
+    types <- var_types()
+    df <- x %>% select(all_of(c(input$var1, input$var2))) %>% drop_na()
+    
+    if (types$v1_type == "numeric" & types$v2_type == "numeric") {
+      data.frame(
+        Var = c(input$var1, input$var2),
+        Mean = c(mean(df[[input$var1]], na.rm = TRUE), mean(df[[input$var2]], na.rm = TRUE)),
+        SD   = c(sd(df[[input$var1]], na.rm = TRUE),   sd(df[[input$var2]], na.rm = TRUE))
+      )
+    } else if (types$v1_type == "categorical" & types$v2_type == "categorical") {
+      tab <- table(df[[input$var1]], df[[input$var2]])
+      as.data.frame.matrix(tab)
+    } else {
+      num_var <- if (types$v1_type == "numeric") input$var1 else input$var2
+      cat_var <- if (types$v1_type == "categorical") input$var1 else input$var2
+      
+      # Restrict to two levels if chosen
+      if (!is.null(input$level1) & !is.null(input$level2)) {
+        df <- df %>% filter(.data[[cat_var]] %in% c(input$level1, input$level2))
+      }
+      
+      df %>%
+        group_by(.data[[cat_var]]) %>%
+        summarise(
+          Mean = mean(.data[[num_var]], na.rm = TRUE),
+          SD   = sd(.data[[num_var]], na.rm = TRUE),
+          N    = n()
+        )
+    }
+  })
+  
+  # Visualisation
+  output$plot <- renderPlot({
+    types <- var_types()
+    df <- x %>% select(all_of(c(input$var1, input$var2))) %>% drop_na()
+    
+    if (types$v1_type == "numeric" & types$v2_type == "numeric") {
+      ggplot(df, aes_string(x = input$var1, y = input$var2)) +
+        geom_point(alpha = 0.6, colour = "steelblue") +
+        geom_smooth(method = "lm", col = "red") +
+        theme_minimal()
+    } else if (types$v1_type == "categorical" & types$v2_type == "categorical") {
+      ggplot(df, aes_string(x = input$var1, fill = input$var2)) +
+        geom_bar(position = "fill") +
+        scale_y_continuous(labels = scales::percent) +
+        theme_minimal()
+    } else {
+      num_var <- if (types$v1_type == "numeric") input$var1 else input$var2
+      cat_var <- if (types$v1_type == "categorical") input$var1 else input$var2
+      
+      # Restrict to chosen levels
+      if (!is.null(input$level1) & !is.null(input$level2)) {
+        df <- df %>% filter(.data[[cat_var]] %in% c(input$level1, input$level2))
+      }
+      
+      ggplot(df, aes_string(x = cat_var, y = num_var, fill = cat_var)) +
+        geom_boxplot(alpha = 0.7) +
+        theme_minimal() +
+        theme(legend.position = "none")
+    }
+  })
+  
+  # Hypothesis test
+  output$testresults <- renderPrint({
+    types <- var_types()
+    df <- x %>% select(all_of(c(input$var1, input$var2))) %>% drop_na()
+    
+    if (types$v1_type == "numeric" & types$v2_type == "numeric") {
+      cor.test(df[[input$var1]], df[[input$var2]], use = "complete.obs")
+    } else if (types$v1_type == "categorical" & types$v2_type == "categorical") {
+      chisq.test(table(df[[input$var1]], df[[input$var2]]))
+    } else {
+      num_var <- if (types$v1_type == "numeric") input$var1 else input$var2
+      cat_var <- if (types$v1_type == "categorical") input$var1 else input$var2
+      
+      # Restrict to chosen levels
+      if (!is.null(input$level1) & !is.null(input$level2)) {
+        df <- df %>% filter(.data[[cat_var]] %in% c(input$level1, input$level2))
+      }
+      
+      if (length(unique(df[[cat_var]])) == 2) {
+        t.test(df[[num_var]] ~ df[[cat_var]])
+      } else {
+        summary(aov(df[[num_var]] ~ df[[cat_var]]))
+      }
+    }
+  })
+}
+
+shinyApp(ui, server)
+
+
+```
